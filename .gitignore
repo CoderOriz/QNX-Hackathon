@@ -28,3 +28,8 @@ target/threadhog
 target/sim_newproc
 target/procmon_test
 target/test_minimal
+
+# QEMU guest images (built/converted locally, never commit)
+*.qcow2
+*.vmdk
+*.img

@@ -18,6 +18,7 @@ import paramiko
 
 # ===== Configuration =====
 TARGET_HOST = os.environ.get("QS_TARGET_HOST")
+TARGET_PORT = int(os.environ.get("QS_TARGET_PORT", "22"))
 TARGET_USER = os.environ.get("QS_TARGET_USER", "root")
 TARGET_PASS = os.environ.get("QS_TARGET_PASS")
 TRACEPRINTER = os.environ.get("QS_TRACEPRINTER", "traceprinter")
@@ -39,7 +40,7 @@ running = True
 # ===== SFTP helpers =====
 def get_sftp():
     """Create SFTP connection to target."""
-    transport = paramiko.Transport((TARGET_HOST, 22))
+    transport = paramiko.Transport((TARGET_HOST, TARGET_PORT))
     transport.connect(username=TARGET_USER, password=TARGET_PASS)
     sftp = paramiko.SFTPClient.from_transport(transport)
     return sftp, transport

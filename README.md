@@ -69,11 +69,25 @@ Required to build the target binaries — it provides `qcc` (GCC 12.2.0),
 - A login account that can read `/proc` and write to `/data/tmp`
   (we use `root`). At runtime everything is written under `/data/tmp/qs/`.
 
+**No VMware/physical target? Use QEMU instead.** Install QEMU on the host
+(`winget install -e --id SoftwareFreedomConservancy.QEMU`), provide a bootable QNX 8.0 guest
+disk (`.qcow2`, or a `.vmdk` which is auto-converted), and run:
+
+```powershell
+.\Run-QSentinel.ps1 -UseQemu -QemuDisk .\qemu\qnx.qcow2
+```
+
+The script boots the guest, forwards its SSH to `127.0.0.1:2222`, runs
+the identical pipeline, and stops QEMU on exit. The guest image itself
+still requires your QNX license and is never committed — see
+[`qemu/README-qemu.md`](qemu/README-qemu.md).
+
 ### 4. Environment variables (host side)
 
 | Variable | Required | Meaning |
 |---|---|---|
-| `QS_TARGET_HOST` | yes | Target IP/hostname (e.g. `192.168.2.128`) |
+| `QS_TARGET_HOST` | yes | Target IP/hostname (e.g. `192.168.2.128`; `127.0.0.1` with `-UseQemu`) |
+| `QS_TARGET_PORT` | no (default `22`) | SSH port (`2222` with `-UseQemu`) |
 | `QS_TARGET_USER` | no (default `root`) | SSH user on the target |
 | `QS_TARGET_PASS` | yes | SSH password — prompted if unset; **never commit it** |
 | `QS_TRACEPRINTER` | no | Path to `traceprinter.exe` (auto-found in a conventional SDP install; only for `--trace`) |

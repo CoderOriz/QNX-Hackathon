@@ -54,6 +54,28 @@
     After the monitor is up, trigger simulators S1-S4 (detached on the
     target) so P1/P2/P3/P4 alerts fire, then print alerts.jsonl.
 
+.PARAMETER TargetPort
+    SSH port on the target. Default: $env:QS_TARGET_PORT, else 22.
+    (VMware/direct target = 22; QEMU user-mode forwarding = -QemuPort.)
+
+.PARAMETER UseQemu
+    Boot a QEMU-emulated QNX target instead of connecting to a
+    VMware/physical target. QEMU is started with user-mode networking
+    forwarding guest port 22 to 127.0.0.1:-QemuPort, the script waits
+    for SSH, runs the normal pipeline against it, and stops QEMU when
+    the script exits. Requires -QemuDisk and QEMU installed on the host
+    (e.g. `winget install -e --id SoftwareFreedomConservancy.QEMU`). See qemu/README-qemu.md.
+
+.PARAMETER QemuDisk
+    Path to the QNX guest disk: a .qcow2 image, or a .vmdk (converted to
+    .qemu.qcow2 next to it via qemu-img on first use). Never committed.
+
+.EXAMPLE
+    .\Run-QSentinel.ps1 -UseQemu -QemuDisk .\qemu\qnx.qcow2
+
+    VMware path is the default (no switch): build -> deploy to
+    $TargetHost:22 -> learn -> monitor -> dashboard.
+
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\Run-QSentinel.ps1
 
@@ -89,6 +111,7 @@ param(
     [string]$TargetHost = $(if ($env:QS_TARGET_HOST) { $env:QS_TARGET_HOST } else { "192.168.2.128" }),
     [string]$TargetUser = $(if ($env:QS_TARGET_USER) { $env:QS_TARGET_USER } else { "root" }),
     [string]$TargetPass = $env:QS_TARGET_PASS,
+    [int]$TargetPort = $(if ($env:QS_TARGET_PORT) { [int]$env:QS_TARGET_PORT } else { 22 }),
     [int]$LearnSeconds = 10,
     [ValidateSet("Serve", "Watch", "Trace", "None")]
     [string]$HostMode = "Serve",
@@ -97,7 +120,20 @@ param(
     [switch]$SkipLearn,
     [switch]$BuildOnly,
     [switch]$WithTrace,
-    [switch]$WithSimulators
+    [switch]$WithSimulators,
+    [switch]$UseQemu,
+    [string]$QemuDisk = "",
+    [ValidateSet("ide", "virtio")]
+    [string]$QemuDrive = "ide",
+    [ValidateSet("e1000", "virtio-net-pci", "vmxnet3")]
+    [string]$QemuNic = "e1000",
+    [int]$QemuMemoryMB = 2048,
+    [int]$QemuCpus = 2,
+    [int]$QemuPort = 2222,
+    [int]$QemuBootTimeoutSec = 240,
+    [ValidateSet("tcg", "whpx")]
+    [string]$QemuAccel = "tcg",
+    [string]$QemuMachine = "pc-i440fx-8.2"
 )
 
 $ErrorActionPreference = "Stop"
@@ -138,6 +174,15 @@ function Resolve-TargetPass {
     $env:QS_TARGET_PASS = $TargetPass
 }
 
+$script:QemuProcess = $null
+function Stop-QemuTarget {
+    if ($script:QemuProcess -and -not $script:QemuProcess.HasExited) {
+        Write-Host "Stopping QEMU target (PID $($script:QemuProcess.Id))..."
+        Stop-Process -Id $script:QemuProcess.Id -Force -ErrorAction SilentlyContinue
+    }
+    $script:QemuProcess = $null
+}
+
 # ------------------------------------------------- 1. SDP environment
 Step "1/8  QNX SDP environment"
 # Only point the env at the conventional SDP layout when it actually
@@ -151,12 +196,13 @@ if (Test-Path $QnxHost) {
     $env:PATH     = "$QnxHost\usr\bin;$SdpRoot\host\common\bin;$env:PATH"
 }
 $env:QS_TARGET_HOST = $TargetHost
+$env:QS_TARGET_PORT = "$TargetPort"
 $env:QS_TARGET_USER = $TargetUser
 if ($env:QS_TARGET_PASS) { $TargetPass = $env:QS_TARGET_PASS }
 if (Test-Path $TracePrinter) { $env:QS_TRACEPRINTER = $TracePrinter }
 Write-Host "QNX_TARGET = $env:QNX_TARGET"
 Write-Host "QNX_HOST   = $env:QNX_HOST"
-Write-Host "Target     = $TargetUser@$TargetHost"
+Write-Host "Target     = $TargetUser@${TargetHost}:$TargetPort$(if ($UseQemu) { '  (QEMU, started below)' })"
 Write-Host "Project    = $ProjectRoot"
 
 foreach ($tool in @("qcc", "make")) {
@@ -182,7 +228,7 @@ import os, sys, paramiko
 def connect():
     c = paramiko.SSHClient()
     c.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-    c.connect(os.environ["QS_TARGET_HOST"], port=22,
+    c.connect(os.environ["QS_TARGET_HOST"], port=int(os.environ.get("QS_TARGET_PORT", "22")),
               username=os.environ.get("QS_TARGET_USER", "root"),
               password=os.environ["QS_TARGET_PASS"],
               look_for_keys=False, allow_agent=False, timeout=15,
@@ -270,6 +316,113 @@ if ($BuildOnly) {
     Step "BuildOnly requested - done"
     Write-Host "Binaries are in $TargetBuildDir"
     return
+}
+
+# ------------------------------------------------------- QEMU target (optional)
+# Everything from here to EOF runs inside try/finally so a QEMU guest is
+# always stopped on exit (normal end, -HostMode None's `return`, errors).
+# Without -UseQemu this is exactly the original VMware/direct-IP flow:
+# connect to $TargetHost:$TargetPort (default 22).
+try {
+if ($UseQemu) {
+    Step "QEMU target (booting emulated QNX guest)"
+    $QemuExe = (Get-Command qemu-system-x86_64 -ErrorAction SilentlyContinue).Source
+    if (-not $QemuExe) {
+        foreach ($candidate in @("C:\Program Files\qemu\qemu-system-x86_64.exe", "$env:LOCALAPPDATA\Programs\QEMU\qemu-system-x86_64.exe")) {
+            if (Test-Path $candidate) { $QemuExe = $candidate; break }
+        }
+    }
+    if (-not $QemuExe) {
+        throw "qemu-system-x86_64 not found. Install QEMU first: winget install -e --id SoftwareFreedomConservancy.QEMU (see qemu/README-qemu.md)."
+    }
+    if (-not $QemuDisk) {
+        throw "-UseQemu requires -QemuDisk <path to a .qcow2 (or .vmdk) QNX guest disk>. See qemu/README-qemu.md."
+    }
+    $QemuDisk = (Resolve-Path $QemuDisk).Path
+    $EffectiveDisk = $QemuDisk
+    $DiskExt = [IO.Path]::GetExtension($QemuDisk).ToLowerInvariant()
+    if ($DiskExt -eq ".vmdk") {
+        # Convert once (cached next to the source, reconverted if source is newer)
+        $EffectiveDisk = [IO.Path]::ChangeExtension($QemuDisk, "qemu.qcow2")
+        $needsConvert = -not (Test-Path $EffectiveDisk) -or ((Get-Item $QemuDisk).LastWriteTime -gt (Get-Item $EffectiveDisk).LastWriteTime)
+        if ($needsConvert) {
+            $QemuImg = (Get-Command qemu-img -ErrorAction SilentlyContinue).Source
+            if (-not $QemuImg) {
+                $sibling = Join-Path (Split-Path $QemuExe -Parent) "qemu-img.exe"
+                if (Test-Path $sibling) { $QemuImg = $sibling }
+            }
+            if (-not $QemuImg) { throw "qemu-img not found (needed to convert .vmdk -> .qcow2). It ships with QEMU, next to qemu-system-x86_64.exe." }
+            Write-Host "Converting $QemuDisk -> $EffectiveDisk (qemu-img, one-off)..."
+            & $QemuImg convert -O qcow2 $QemuDisk $EffectiveDisk
+            if ($LASTEXITCODE -ne 0) { throw "qemu-img convert failed (exit $LASTEXITCODE)" }
+        } else {
+            Write-Host "Reusing converted disk: $EffectiveDisk"
+        }
+    } elseif ($DiskExt -ne ".qcow2") {
+        throw "-QemuDisk must be a .qcow2 or .vmdk image (got '$QemuDisk'). Convert with: qemu-img convert -O qcow2 <src> <dst.qcow2>"
+    }
+
+    # Guest SSH (port 22 inside the guest) is forwarded to 127.0.0.1:$QemuPort.
+    $TargetHost = "127.0.0.1"
+    $TargetPort = $QemuPort
+    $env:QS_TARGET_HOST = $TargetHost
+    $env:QS_TARGET_PORT = "$TargetPort"
+
+    $SerialLog = Join-Path $HelperDir "qemu-serial.log"
+    $DriveSpec = "file=$EffectiveDisk,format=qcow2,if=$QemuDrive"
+    if ($DriveSpec -match '\s') { $DriveSpec = '"' + $DriveSpec + '"' }
+    $SerialSpec = "file:$SerialLog"
+    if ($SerialSpec -match '\s') { $SerialSpec = '"' + $SerialSpec + '"' }
+    $NicSpec = switch ($QemuNic) {
+        "e1000"          { "e1000,netdev=net0" }
+        "virtio-net-pci" { "virtio-net-pci,netdev=net0" }
+        # vmxnet3: matches images built for VMware (io-sock -d vmx) - QEMU emulates it
+        "vmxnet3"        { "vmxnet3,netdev=net0" }
+    }
+    $QemuArgs = @("-machine", $QemuMachine,
+                 "-accel", "$QemuAccel", "-m", "$QemuMemoryMB", "-smp", "$QemuCpus",
+                 "-drive", $DriveSpec,
+                 "-netdev", "user,id=net0,hostfwd=tcp::${QemuPort}-:22",
+                 "-device", $NicSpec,
+                 "-display", "none", "-serial", $SerialSpec)
+    Write-Host "Starting: $QemuExe $($QemuArgs -join ' ')"
+    $QemuErrLog = Join-Path $HelperDir "qemu-stderr.log"
+    $script:QemuProcess = Start-Process -FilePath $QemuExe -ArgumentList $QemuArgs -PassThru -NoNewWindow -RedirectStandardError $QemuErrLog -RedirectStandardOutput (Join-Path $HelperDir "qemu-stdout.log")
+    Write-Host "QEMU PID $($script:QemuProcess.Id); serial log: $SerialLog; stderr log: $QemuErrLog"
+
+    # NOTE: a bare TCP connect succeeds immediately (QEMU user-net listens
+    # before the guest boots), so readiness = receiving a real SSH banner.
+    Write-Host "Waiting up to ${QemuBootTimeoutSec}s for guest SSH banner on 127.0.0.1:$QemuPort..."
+    $ready = $false
+    $deadline = (Get-Date).AddSeconds($QemuBootTimeoutSec)
+    while (-not $ready -and (Get-Date) -lt $deadline) {
+        if ($script:QemuProcess.HasExited) {
+            $errTail = (Get-Content $QemuErrLog -Tail 5 -ErrorAction SilentlyContinue) -join ' '
+            throw "QEMU exited early (code $($script:QemuProcess.ExitCode)). Serial log: $SerialLog; stderr: $errTail"
+        }
+        $tcp = $null
+        try {
+            $tcp = [System.Net.Sockets.TcpClient]::new()
+            $tcp.Connect("127.0.0.1", $QemuPort)
+            $tcp.ReceiveTimeout = 3000
+            $stream = $tcp.GetStream()
+            $buf = New-Object byte[] 64
+            $n = $stream.Read($buf, 0, $buf.Length)
+            if ($n -gt 0) {
+                $banner = [Text.Encoding]::ASCII.GetString($buf, 0, $n)
+                if ($banner.StartsWith("SSH-")) { $ready = $true }
+            }
+            if (-not $ready) { Start-Sleep -Seconds 2 }
+        } catch {
+            Start-Sleep -Seconds 2
+        } finally {
+            if ($tcp) { $tcp.Close() }
+        }
+    }
+    if (-not $ready) {
+        throw "SSH on 127.0.0.1:$QemuPort not ready within ${QemuBootTimeoutSec}s. Check the serial log above - the guest image may lack the storage/NIC driver for drive='$QemuDrive' nic='$QemuNic' (try -QemuDrive virtio -QemuNic virtio-net-pci, or vice versa)."
+    }
+    Write-Host "QEMU guest SSH is up (127.0.0.1:$QemuPort -> guest :22)."
 }
 
 # ------------------------------------------------------- 3. deploy
@@ -380,3 +533,6 @@ try {
     }
     if ($LASTEXITCODE -ne 0) { throw "qs_host.py exited with code $LASTEXITCODE" }
 } finally { Pop-Location }
+} finally {
+    Stop-QemuTarget
+}
