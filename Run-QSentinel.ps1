@@ -70,6 +70,14 @@
     Path to the QNX guest disk: a .qcow2 image, or a .vmdk (converted to
     .qemu.qcow2 next to it via qemu-img on first use). Never committed.
 
+.PARAMETER NoFallback
+    Strict mode: if QEMU bring-up fails, abort instead of falling back to
+    the VMware/direct target.
+
+.PARAMETER Tui
+    Launch the interactive ASCII-only TUI (host/qs_tui.py) instead of the
+    linear pipeline. Combine with -UseQemu to have the TUI try QEMU first.
+
 .EXAMPLE
     .\Run-QSentinel.ps1 -UseQemu -QemuDisk .\qemu\qnx.qcow2
 
@@ -133,7 +141,9 @@ param(
     [int]$QemuBootTimeoutSec = 240,
     [ValidateSet("tcg", "whpx")]
     [string]$QemuAccel = "tcg",
-    [string]$QemuMachine = "pc-i440fx-8.2"
+    [string]$QemuMachine = "pc-i440fx-8.2",
+    [switch]$NoFallback,
+    [switch]$Tui
 )
 
 $ErrorActionPreference = "Stop"
@@ -215,6 +225,16 @@ if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
 }
 python -c "import paramiko" 2>$null
 if ($LASTEXITCODE -ne 0) { throw "Python package 'paramiko' is not installed: pip install paramiko" }
+
+# Interactive TUI: hands control to host/qs_tui.py. The TUI owns any QEMU
+# process it starts; this PowerShell path does not boot QEMU in TUI mode.
+if ($Tui) {
+    if ($UseQemu) { $env:QS_QEMU_ENABLED = "1" }
+    Step "Launching interactive QSentinel TUI (ASCII, no emojis)"
+    & python (Join-Path $HostDir "qs_tui.py")
+    if ($LASTEXITCODE -ne 0) { throw "qs_tui.py exited with code $LASTEXITCODE" }
+    return
+}
 
 # ------------------------------------------- remote helper (Paramiko)
 # Written to %TEMP% at runtime; reads QS_TARGET_* from the environment,
@@ -324,7 +344,14 @@ if ($BuildOnly) {
 # Without -UseQemu this is exactly the original VMware/direct-IP flow:
 # connect to $TargetHost:$TargetPort (default 22).
 try {
+# Save the VMware/direct endpoint before the QEMU block mutates it, so a
+# failed QEMU boot can fall back cleanly (no obstruction to the pipeline).
+$VmTargetHost = $TargetHost
+$VmTargetPort = $TargetPort
+$UsingVmFallback = $false
+
 if ($UseQemu) {
+ try {
     Step "QEMU target (booting emulated QNX guest)"
     $QemuExe = (Get-Command qemu-system-x86_64 -ErrorAction SilentlyContinue).Source
     if (-not $QemuExe) {
@@ -423,6 +450,22 @@ if ($UseQemu) {
         throw "SSH on 127.0.0.1:$QemuPort not ready within ${QemuBootTimeoutSec}s. Check the serial log above - the guest image may lack the storage/NIC driver for drive='$QemuDrive' nic='$QemuNic' (try -QemuDrive virtio -QemuNic virtio-net-pci, or vice versa)."
     }
     Write-Host "QEMU guest SSH is up (127.0.0.1:$QemuPort -> guest :22)."
+ } catch {
+    Stop-QemuTarget
+    if ($NoFallback) { throw }
+    # Plain ASCII warning: QEMU must never obstruct the working pipeline.
+    Write-Host ""
+    Write-Host "+--------------------------------------------------------------+" -ForegroundColor Yellow
+    Write-Host "| QEMU target unavailable - falling back to VMware/direct.     |" -ForegroundColor Yellow
+    Write-Host "| reason: $(($_.Exception.Message -replace '[^\x20-\x7E]', ' ').Substring(0, [Math]::Min(50, ($_.Exception.Message -replace '[^\x20-\x7E]', ' ').Length)))" -ForegroundColor Yellow
+    Write-Host "+--------------------------------------------------------------+" -ForegroundColor Yellow
+    $TargetHost = $VmTargetHost
+    $TargetPort = $VmTargetPort
+    $env:QS_TARGET_HOST = $TargetHost
+    $env:QS_TARGET_PORT = "$TargetPort"
+    $UsingVmFallback = $true
+    Write-Host "Continuing against $TargetUser@${TargetHost}:$TargetPort"
+ }
 }
 
 # ------------------------------------------------------- 3. deploy

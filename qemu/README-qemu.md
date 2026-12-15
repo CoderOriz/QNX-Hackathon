@@ -92,6 +92,20 @@ boot loader works (e.g. one built against the QEMU version you run,
 or an older QEMU matching the SDP's tooling), it will wait for a real
 SSH banner and run the full deploy/learn/monitor flow automatically.
 
+## Automatic VMware fallback
+
+QEMU is never allowed to obstruct the working pipeline. In both the linear
+script and the TUI, any QEMU bring-up failure (binary/disk missing,
+conversion failure, early exit, boot timeout, no SSH banner) stops the
+guest, prints a plain-ASCII warning, and continues against the
+VMware/direct target (`QS_TARGET_HOST:QS_TARGET_PORT`). In the linear
+script use `-NoFallback` for strict abort (CI).
+
+The TUI reads `QS_QEMU_DISK`, `QS_QEMU_MACHINE`, `QS_QEMU_ACCEL`,
+`QS_QEMU_DRIVE`, `QS_QEMU_NIC`, `QS_QEMU_PORT`, `QS_QEMU_RAM`,
+`QS_QEMU_CPUS`, `QS_QEMU_TIMEOUT`, and `QS_QEMU_ENABLED`; all have the
+same defaults as the script's `-Qemu*` switches.
+
 ## Troubleshooting
 
 - **SSH never comes up** — most likely the guest image lacks the driver

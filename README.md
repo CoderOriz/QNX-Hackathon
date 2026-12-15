@@ -162,6 +162,38 @@ python host/qs_host.py --serve
 # Open http://127.0.0.1:8765
 ```
 
+## Interactive TUI (recommended for demos)
+
+A full-screen ASCII-only control surface (no emojis) drives every part of
+the project, and falls back to VMware automatically if QEMU fails:
+
+```powershell
+# TUI sets up the SDP environment itself, then shows the menu
+powershell -ExecutionPolicy Bypass -File .\Run-QSentinel.ps1 -Tui
+
+# Try QEMU first; on failure it prints an ASCII warning and uses VMware
+powershell -File .\Run-QSentinel.ps1 -Tui -UseQemu -QemuDisk .\qemu\qnx.qcow2
+
+# Direct launch (needs QNX SDP env sourced and QS_TARGET_* exported)
+python host\qs_tui.py
+python host\qs_tui.py --dump    # one static frame to stdout
+python host\qs_tui.py --demo    # scripted walkthrough of screens
+```
+
+Menu: target/config; build; deploy; learn; start/stop monitor; tests
+(kernel identity, process enumeration, version smoke check, optional
+`hello`/`proctool`); simulators S1-S6 with a cooldown-aware "safe sequence";
+host tools (`--watch`, `--trace`, `--serve`); view alerts/snapshot; quit.
+`QS_TARGET_PASS` is env-only (never stored, never prompted inside the TUI).
+See `docs/superpowers/specs/2026-12-15-qsentinel-tui-fallback-design.md`.
+
+## QEMU fallback
+
+The linear pipeline also falls back cleanly: any QEMU bring-up failure
+(no QEMU/disk, conversion error, boot timeout, no SSH banner) stops QEMU,
+prints an ASCII warning, and continues against the VMware/direct target.
+Add `-NoFallback` to keep the strict abort behavior for CI.
+
 ## Simulators (on target)
 
 | Script | Rule Triggered | Severity |
