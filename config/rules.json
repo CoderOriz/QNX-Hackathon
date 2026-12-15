@@ -1,0 +1,65 @@
+{
+  "poll": {
+    "P1_NEW_PROCESS": {
+      "enabled": true,
+      "severity": "MEDIUM",
+      "cooldown_seconds": 30
+    },
+    "P2_MEM_GROWTH": {
+      "enabled": true,
+      "severity": "MEDIUM",
+      "rss_growth_percent": 50,
+      "rss_growth_min_mb": 5,
+      "window_seconds": 10,
+      "cooldown_seconds": 30
+    },
+    "P3_THREAD_SPIKE": {
+      "enabled": true,
+      "severity": "MEDIUM",
+      "thread_increase": 10,
+      "window_seconds": 5,
+      "cooldown_seconds": 30
+    },
+    "P4_SUSPECT_PATH": {
+      "enabled": true,
+      "severity": "HIGH",
+      "writable_prefixes": ["/tmp", "/data/tmp"],
+      "cooldown_seconds": 30
+    },
+    "P5_ROOT_NEW": {
+      "enabled": true,
+      "severity": "HIGH",
+      "cooldown_seconds": 30
+    }
+  },
+  "trace": {
+    "K1_SPAWN_BURST": {
+      "enabled": true,
+      "severity": "HIGH",
+      "event_count": 15,
+      "window_seconds": 5,
+      "cooldown_seconds": 30
+    },
+    "K2_ROGUE_PATH": {
+      "enabled": true,
+      "severity": "HIGH",
+      "cooldown_seconds": 30
+    },
+    "K3_UNREG_EVENT": {
+      "enabled": true,
+      "severity": "LOW",
+      "cooldown_seconds": 30
+    },
+    "K4_ODD_LIBRARY": {
+      "enabled": true,
+      "severity": "MEDIUM",
+      "writable_prefixes": ["/tmp", "/data/tmp"],
+      "cooldown_seconds": 30
+    },
+    "K5_PERM_DENIED": {
+      "enabled": false,
+      "severity": "MEDIUM",
+      "cooldown_seconds": 30
+    }
+  }
+}

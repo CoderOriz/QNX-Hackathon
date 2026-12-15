@@ -1,0 +1,16 @@
+{
+  "allowed_paths": [
+    "/dev/",
+    "/proc/",
+    "/",
+    "/bin/",
+    "/usr/bin/",
+    "/system/bin/",
+    "/lib/",
+    "/usr/lib/",
+    "/opt/",
+    "/etc/",
+    "/var/"
+  ],
+  "description": "Paths that are allowed for PATH_ATTACH (resource manager attach). Any attach to a path not starting with one of these prefixes triggers K2_ROGUE_PATH."
+}

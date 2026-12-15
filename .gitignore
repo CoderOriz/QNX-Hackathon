@@ -1,0 +1,30 @@
+# Generated files
+host/out/
+*.kev
+*.log
+
+# OS/Editor
+.DS_Store
+*.swp
+*~
+
+# Local config (never commit)
+config/local.json
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Build artifacts
+target/*.o
+target/procmon
+target/trace_config
+target/rogue_attach
+target/memhog
+target/threadhog
+target/sim_newproc
+target/procmon_test
+target/test_minimal

@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QSentinel Dashboard</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --fg: #e6edf3;
+    --muted: #8b949e;
+    --border: #30363d;
+    --card: #161b22;
+    --accent: #58a6ff;
+    --high: #f85149;
+    --med: #d29922;
+    --low: #3fb950;
+    --high-bg: rgba(248,81,73,0.15);
+    --med-bg: rgba(210,153,34,0.15);
+    --low-bg: rgba(63,185,80,0.15);
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #ffffff;
+      --fg: #24292f;
+      --muted: #656d76;
+      --border: #d0d7de;
+      --card: #f6f8fa;
+      --accent: #0969da;
+      --high: #cf222e;
+      --med: #9a6700;
+      --low: #2da44e;
+      --high-bg: rgba(207,34,46,0.1);
+      --med-bg: rgba(154,103,0,0.1);
+      --low-bg: rgba(45,164,78,0.1);
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; background: var(--bg); color: var(--fg); line-height: 1.5; min-height: 100vh; }
+  header { padding: 16px 24px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; background: var(--card); position: sticky; top: 0; z-index: 10; }
+  header h1 { font-size: 1.25rem; font-weight: 600; }
+  .status { display: flex; align-items: center; gap: 16px; font-size: 0.875rem; color: var(--muted); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--low); }
+  .dot.waiting { background: var(--muted); }
+  main { padding: 24px; max-width: 1400px; margin: 0 auto; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  @media (max-width: 1000px) { .grid { grid-template-columns: 1fr; } }
+  .panel { background: var(--card); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .panel-header { padding: 12px 16px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+  .panel-header h2 { font-size: 0.875rem; font-weight: 600; text-transform: uppercase; color: var(--muted); letter-spacing: 0.5px; }
+  .panel-body { padding: 16px; max-height: 600px; overflow: auto; }
+  /* Alert Feed */
+  .alert-list { display: flex; flex-direction: column; gap: 8px; }
+  .alert-item { padding: 12px; border-radius: 6px; border-left: 4px solid; animation: slideIn 0.2s ease; }
+  @keyframes slideIn { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
+  .alert-item.high { background: var(--high-bg); border-color: var(--high); }
+  .alert-item.medium { background: var(--med-bg); border-color: var(--med); }
+  .alert-item.low { background: var(--low-bg); border-color: var(--low); }
+  .alert-header { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 0.75rem; }
+  .alert-rule { font-weight: 600; text-transform: uppercase; }
+  .alert-time { color: var(--muted); font-family: monospace; }
+  .alert-detail { font-size: 0.875rem; }
+  .alert-meta { display: flex; gap: 12px; margin-top: 4px; font-size: 0.75rem; color: var(--muted); }
+  .alert-source { text-transform: capitalize; }
+  .expected-badge { background: var(--accent); color: white; padding: 2px 6px; border-radius: 3px; font-size: 0.625rem; cursor: pointer; }
+  /* Process Table */
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; }
+  th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--border); }
+  th { font-weight: 600; color: var(--muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.5px; position: sticky; top: 0; background: var(--card); }
+  tr:hover td { background: rgba(127,127,127,0.05); }
+  .risk { font-weight: 600; padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; display: inline-block; min-width: 44px; text-align: center; }
+  .risk.high { background: var(--high-bg); color: var(--high); }
+  .risk.medium { background: var(--med-bg); color: var(--med); }
+  .risk.low { background: var(--low-bg); color: var(--low); }
+  .risk.none { background: var(--border); color: var(--muted); }
+  .corroborated { color: var(--accent); font-size: 0.7rem; font-weight: 600; }
+  /* Counters */
+  .counters { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .counter { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 16px; text-align: center; }
+  .counter-value { font-size: 2rem; font-weight: 600; line-height: 1; }
+  .counter-label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; margin-top: 4px; }
+  .counter.high .counter-value { color: var(--high); }
+  .counter.medium .counter-value { color: var(--med); }
+  .counter.low .counter-value { color: var(--low); }
+  .counter.total .counter-value { color: var(--accent); }
+  /* Empty state */
+  .empty { text-align: center; padding: 48px 16px; color: var(--muted); }
+  .spinner { display: inline-block; width: 20px; height: 20px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; margin-right: 8px; vertical-align: middle; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  /* Footer */
+  footer { padding: 16px 24px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.75rem; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>QSentinel — QNX Behavioral Breach Tracker</h1>
+  <div class="status">
+    <span class="dot waiting" id="statusDot"></span>
+    <span id="statusText">Waiting for target...</span>
+    <span id="lastUpdate"></span>
+  </div>
+</header>
+<main>
+  <div class="grid">
+    <!-- Alert Feed -->
+    <section class="panel" style="grid-row: 1 / 3;">
+      <div class="panel-header">
+        <h2>Alert Feed</h2>
+        <span id="alertCount">0 alerts</span>
+      </div>
+      <div class="panel-body" id="alertFeed">
+        <div class="empty">Waiting for alerts...</div>
+      </div>
+    </section>
+
+    <!-- Counters -->
+    <section class="panel">
+      <div class="panel-header"><h2>Counters (last 60s)</h2></div>
+      <div class="panel-body">
+        <div class="counters">
+          <div class="counter total"><div class="counter-value" id="cntTotal">0</div><div class="counter-label">Total</div></div>
+          <div class="counter high"><div class="counter-value" id="cntHigh">0</div><div class="counter-label">High</div></div>
+          <div class="counter medium"><div class="counter-value" id="cntMed">0</div><div class="counter-label">Medium</div></div>
+          <div class="counter low"><div class="counter-value" id="cntLow">0</div><div class="counter-label">Low</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Process Table -->
+    <section class="panel" style="grid-column: 2;">
+      <div class="panel-header">
+        <h2>Processes</h2>
+        <span id="procCount">0 processes</span>
+      </div>
+      <div class="panel-body">
+        <div class="table-wrap">
+          <table id="procTable">
+            <thead>
+              <tr>
+                <th>PID</th><th>Name</th><th>Threads</th><th>RSS</th><th>Risk</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+<footer>
+  QSentinel v1.0 — Behavioral breach tracker for QNX 8.0 | <a href="/api/export.csv" style="color:var(--accent);">Export CSV</a>
+</footer>
+
+<script>
+// ===== State =====
+let expectedNames = new Set();
+let lastAlertCount = 0;
+
+// ===== Helpers =====
+function fmtBytes(bytes) {
+  if (bytes >= 1024*1024*1024) return (bytes/1024/1024/1024).toFixed(1)+' GB';
+  if (bytes >= 1024*1024) return (bytes/1024/1024).toFixed(1)+' MB';
+  if (bytes >= 1024) return (bytes/1024).toFixed(1)+' KB';
+  return bytes+' B';
+}
+
+function fmtTime(iso) {
+  try { return new Date(iso).toLocaleTimeString(); } catch { return iso; }
+}
+
+function severityClass(sev) {
+  return (sev || '').toLowerCase();
+}
+
+function riskClass(risk) {
+  if (risk >= 70) return 'high';
+  if (risk >= 30) return 'medium';
+  if (risk > 0) return 'low';
+  return 'none';
+}
+
+function riskLabel(risk) {
+  if (risk >= 70) return 'HIGH';
+  if (risk >= 30) return 'MED';
+  if (risk > 0) return 'LOW';
+  return '—';
+}
+
+// ===== API =====
+async function fetchJSON(url) {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(res.status);
+    return await res.json();
+  } catch { return null; }
+}
+
+// ===== Renderers =====
+function renderAlerts(alerts) {
+  const feed = document.getElementById('alertFeed');
+  const countEl = document.getElementById('alertCount');
+  if (!alerts || alerts.length === 0) {
+    feed.innerHTML = '<div class="empty">No alerts yet</div>';
+    countEl.textContent = '0 alerts';
+    return;
+  }
+  countEl.textContent = `${alerts.length} alerts`;
+  feed.innerHTML = alerts.map(a => {
+    const isExpected = expectedNames.has(a.name);
+    const sev = severityClass(a.severity);
+    const src = a.source || 'poll';
+    return `
+      <div class="alert-item ${sev}">
+        <div class="alert-header">
+          <span class="alert-rule">${a.rule_id}</span>
+          <span class="alert-time">${fmtTime(a.ts)}</span>
+        </div>
+        <div class="alert-detail">${a.detail}</div>
+        <div class="alert-meta">
+          <span class="alert-source">${src}</span>
+          <span>pid: ${a.pid ?? '—'}</span>
+          <span>${a.name}</span>
+          ${isExpected ? '<span class="expected-badge">Expected</span>' :
+            `<button class="expected-badge" onclick="markExpected('${a.name.replace(/'/g, "\\'")}')">Mark Expected</button>`
+          }
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderCounters(alerts) {
+  const now = Date.now();
+  const cutoff = now - 60000; // last 60s
+  const recent = alerts.filter(a => new Date(a.ts).getTime() > cutoff);
+  const counts = { total: recent.length, high: 0, medium: 0, low: 0 };
+  recent.forEach(a => { counts[a.severity?.toLowerCase()] = (counts[a.severity?.toLowerCase()] || 0) + 1; });
+  document.getElementById('cntTotal').textContent = counts.total;
+  document.getElementById('cntHigh').textContent = counts.high || 0;
+  document.getElementById('cntMed').textContent = counts.medium || 0;
+  document.getElementById('cntLow').textContent = counts.low || 0;
+}
+
+function computeRisk(proc, alerts) {
+  const now = Date.now();
+  const cutoff = now - 60000;
+  const weights = { low: 5, medium: 15, high: 30 };
+  let score = 0;
+  let corroborated = false;
+  alerts.forEach(a => {
+    if (a.pid === proc.pid && new Date(a.ts).getTime() > cutoff) {
+      score += weights[a.severity?.toLowerCase()] || 0;
+      // Check for corroboration: poll + trace for same pid within 10s
+      const pollAlert = alerts.find(x => x.source === 'poll' && x.pid === proc.pid && new Date(x.ts).getTime() > cutoff);
+      const traceAlert = alerts.find(x => x.source === 'trace' && x.pid === proc.pid && new Date(x.ts).getTime() > cutoff);
+      if (pollAlert && traceAlert) corroborated = true;
+    }
+  });
+  return { score: Math.min(score, 100), corroborated };
+}
+
+function renderProcesses(snapshot, alerts) {
+  const tbody = document.querySelector('#procTable tbody');
+  const countEl = document.getElementById('procCount');
+  if (!snapshot || !snapshot.procs || snapshot.procs.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5" class="empty">Waiting for process data...</td></tr>';
+    countEl.textContent = '0 processes';
+    return;
+  }
+  countEl.textContent = `${snapshot.procs.length} processes`;
+  tbody.innerHTML = snapshot.procs.map(p => {
+    const { score, corroborated } = computeRisk(p, alerts);
+    const riskCl = riskClass(score);
+    return `
+      <tr>
+        <td>${p.pid}</td>
+        <td>${p.name}</td>
+        <td>${p.nthreads}</td>
+        <td>${fmtBytes(p.rss)}</td>
+        <td>
+          <span class="risk ${riskCl}">${riskLabel(score)}</span>
+          ${corroborated ? '<span class="corroborated">✓ corroborated</span>' : ''}
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function updateStatus(snapshot, alerts) {
+  const dot = document.getElementById('statusDot');
+  const text = document.getElementById('statusText');
+  const update = document.getElementById('lastUpdate');
+  if (snapshot && snapshot.ts) {
+    dot.classList.remove('waiting');
+    text.textContent = 'Connected';
+    update.textContent = `Last update: ${fmtTime(snapshot.ts)}`;
+  } else {
+    dot.classList.add('waiting');
+    text.textContent = 'Waiting for target...';
+    update.textContent = '';
+  }
+}
+
+// ===== Main Loop =====
+async function loadExpected() {
+  try {
+    const res = await fetch('/api/expected');
+    const data = await res.json();
+    expectedNames = new Set(data);
+  } catch {}
+}
+
+async function markExpected(name) {
+  try {
+    await fetch(`/api/expected?add=${encodeURIComponent(name)}`);
+    expectedNames.add(name);
+    refreshAll();
+  } catch {}
+}
+
+async function refreshAll() {
+  const [snap, alerts, events] = await Promise.all([
+    fetchJSON('/api/snapshot'),
+    fetchJSON('/api/alerts'),
+    fetchJSON('/api/events')
+  ]);
+  if (snap) updateStatus(snap, alerts || []);
+  if (alerts) {
+    renderAlerts(alerts);
+    renderCounters(alerts);
+  }
+  if (snap) renderProcesses(snap, alerts || []);
+}
+
+async function init() {
+  await loadExpected();
+  refreshAll();
+  setInterval(refreshAll, 2000);
+}
+
+init();
+</script>
+</body>
+</html>
