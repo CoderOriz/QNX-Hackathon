@@ -33,3 +33,4 @@ target/test_minimal
 *.qcow2
 *.vmdk
 *.img
+/brag-output-2026-12-15-143022

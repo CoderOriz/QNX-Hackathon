@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    QSentinel - one-command build, deploy, learn, monitor and dashboard.
+    QSentinel - one-command build, deploy, learn, monitor and dashboard.       
 
 .DESCRIPTION
     Automates every step that was previously run by hand in PowerShell:
@@ -244,16 +244,36 @@ New-Item -ItemType Directory -Force -Path $HelperDir | Out-Null
 $HelperPy   = Join-Path $HelperDir "qs_remote.py"
 $HelperCode = @'
 import os, sys, paramiko
+import socket
 
 def connect():
+    passwd = os.environ["QS_TARGET_PASS"]
+    user = os.environ.get("QS_TARGET_USER", "root")
+    host = os.environ["QS_TARGET_HOST"]
+    port = int(os.environ.get("QS_TARGET_PORT", "22"))
+    
+    def kbdint_handler(title, instructions, prompt_list):
+        return [passwd for _ in prompt_list]
+    
+    # Create socket and transport directly to control auth
+    sock = socket.create_connection((host, port), timeout=15)
+    transport = paramiko.Transport(sock)
+    transport.set_keepalive(30)
+    transport.start_client()
+    
+    # Try password auth first
+    try:
+        transport.auth_password(user, passwd)
+    except paramiko.ssh_exception.BadAuthenticationType:
+        # Password not allowed, try keyboard-interactive
+        transport.auth_interactive(user, kbdint_handler)
+    except paramiko.ssh_exception.AuthenticationException:
+        # Wrong password, try keyboard-interactive as fallback
+        transport.auth_interactive(user, kbdint_handler)
+    
+    # Wrap in SSHClient for convenience
     c = paramiko.SSHClient()
-    c.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-    c.connect(os.environ["QS_TARGET_HOST"], port=int(os.environ.get("QS_TARGET_PORT", "22")),
-              username=os.environ.get("QS_TARGET_USER", "root"),
-              password=os.environ["QS_TARGET_PASS"],
-              look_for_keys=False, allow_agent=False, timeout=15,
-              auth_timeout=15, banner_timeout=15,
-              disabled_algorithms={"keys": ["ssh-rsa", "ssh-dss"]})
+    c._transport = transport
     return c
 
 mode = sys.argv[1]

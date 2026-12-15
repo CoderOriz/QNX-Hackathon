@@ -61,20 +61,34 @@ def sdp_env() -> dict:
 
 def connect(host: str = None, port: int = None):
     """Open an SSHClient with the same options the PowerShell pipeline uses."""
+    import socket
+    user = USER
+    passwd = PASS
+    target_host = host or HOST
+    target_port = port or PORT
+    
+    def kbdint_handler(title, instructions, prompt_list):
+        return [passwd for _ in prompt_list]
+    
+    # Create socket and transport directly to control auth
+    sock = socket.create_connection((target_host, target_port), timeout=15)
+    transport = paramiko.Transport(sock)
+    transport.set_keepalive(30)
+    transport.start_client()
+    
+    # Try password auth first
+    try:
+        transport.auth_password(user, passwd)
+    except paramiko.ssh_exception.BadAuthenticationType:
+        # Password not allowed, try keyboard-interactive
+        transport.auth_interactive(user, kbdint_handler)
+    except paramiko.ssh_exception.AuthenticationException:
+        # Wrong password, try keyboard-interactive as fallback
+        transport.auth_interactive(user, kbdint_handler)
+    
+    # Wrap in SSHClient for convenience
     c = paramiko.SSHClient()
-    c.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-    c.connect(
-        host or HOST,
-        port=port or PORT,
-        username=USER,
-        password=PASS,
-        look_for_keys=False,
-        allow_agent=False,
-        timeout=15,
-        auth_timeout=15,
-        banner_timeout=15,
-        disabled_algorithms={"keys": ["ssh-rsa", "ssh-dss"]},
-    )
+    c._transport = transport
     return c
 
 

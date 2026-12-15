@@ -3,7 +3,7 @@
     "P1_NEW_PROCESS": {
       "enabled": true,
       "severity": "MEDIUM",
-      "cooldown_seconds": 30
+      "cooldown_seconds": 1
     },
     "P2_MEM_GROWTH": {
       "enabled": true,
@@ -11,25 +11,25 @@
       "rss_growth_percent": 50,
       "rss_growth_min_mb": 5,
       "window_seconds": 10,
-      "cooldown_seconds": 30
+      "cooldown_seconds": 1
     },
     "P3_THREAD_SPIKE": {
       "enabled": true,
       "severity": "MEDIUM",
       "thread_increase": 10,
       "window_seconds": 5,
-      "cooldown_seconds": 30
+      "cooldown_seconds": 1
     },
     "P4_SUSPECT_PATH": {
       "enabled": true,
       "severity": "HIGH",
       "writable_prefixes": ["/tmp", "/data/tmp"],
-      "cooldown_seconds": 30
+      "cooldown_seconds": 1
     },
     "P5_ROOT_NEW": {
       "enabled": true,
       "severity": "HIGH",
-      "cooldown_seconds": 30
+      "cooldown_seconds": 1
     }
   },
   "trace": {
@@ -38,28 +38,28 @@
       "severity": "HIGH",
       "event_count": 15,
       "window_seconds": 5,
-      "cooldown_seconds": 30
+      "cooldown_seconds": 1
     },
     "K2_ROGUE_PATH": {
       "enabled": true,
       "severity": "HIGH",
-      "cooldown_seconds": 30
+      "cooldown_seconds": 1
     },
     "K3_UNREG_EVENT": {
       "enabled": true,
       "severity": "LOW",
-      "cooldown_seconds": 30
+      "cooldown_seconds": 1
     },
     "K4_ODD_LIBRARY": {
       "enabled": true,
       "severity": "MEDIUM",
       "writable_prefixes": ["/tmp", "/data/tmp"],
-      "cooldown_seconds": 30
+      "cooldown_seconds": 1
     },
     "K5_PERM_DENIED": {
       "enabled": false,
       "severity": "MEDIUM",
-      "cooldown_seconds": 30
+      "cooldown_seconds": 1
     }
   }
 }
